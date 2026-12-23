@@ -22,10 +22,11 @@ STRETCH GOALS:
 - play with a large maze space
 - maybe implement a policy gradient algorithm (DQN, Actor/Critic, PPO) - these don't work here. 
 
+
 */ 
 
 int cols, rows;
-int w = 40; // cell width/height. 20 if 10x10 400 by 400 canvas
+int w = 20; // cell width/height. 20 if 10x10 400 by 400 canvas
 Cell current;
 Stack<Cell> stack = new Stack<>();
 
@@ -37,13 +38,16 @@ Pathfinder solver;
 
 MazeMDP md;
 RLAgent activeAgent; boolean agentActive = false;
+boolean metricsExported = false;
+
 int stepsPerFrame = 1;
 
+PImage spidey;
 void setup() {
   size(400, 400);
   cols = floor(width / w);
   rows = floor(height / w);
-  frameRate(60);
+  frameRate(30);
 
   for (int y = 0; y < rows; y++) {
     for (int x = 0; x < cols; x++) {
@@ -55,17 +59,26 @@ void setup() {
   
   startCell = maze.grid.get(0); endCell = maze.grid.get(maze.grid.size() - 1);
   solver = new Pathfinder(maze, startCell, endCell);
-  activeAgent = new QSolver(maze, startCell, endCell, 0.7, 0.95, 0.99);
   
+  spidey = loadImage("spidey.png"); 
   
 }
 
 void highlightCurrent(Cell current) {
   int x = current.x * w;
   int y = current.y * w;
+  //noStroke();
+  //fill(28, 28, 28, 255);
+  //rect(x, y, w, w);
+  
+  float w = (float) width / cols;
+  float h = (float) height / rows;
+  
+  fill(0, 128, 0);
   noStroke();
-  fill(28, 28, 28, 255);
-  rect(x, y, w, w);
+  ellipse(x * w + w / 2, y * h + h / 2, w * 0.6, h * 0.6);
+  imageMode(CENTER);
+  image(spidey, x * w + w / 2, y * h + h / 2, w * 0.6, h * 0.6);
 }
 
 void draw() {
@@ -91,6 +104,10 @@ void draw() {
       drawAgent(activeAgent.getCurrentCell()); // draw agent at current cell
     } else {
       drawPath(activeAgent.optimalPath); // draw optimal path once we hit convergence
+      if (!metricsExported) {
+        exportMetrics(activeAgent, activeAgent.getName() + ".csv");
+        metricsExported = true;
+      }
     }
     // display status
     fill(0);
@@ -120,6 +137,7 @@ void keyPressed(){
     Cell current = this.grid.get(0);
     current.visited = true;
     stack.push(current); //for dfs stepping
+    randomSeed(42);
     
     while(!stack.isEmpty()){
       maze.stepDFS(stack);
@@ -143,7 +161,7 @@ void keyPressed(){
     // keypress logic for solving maze with q-learning (q)
     if (key == 'q'){
       agentActive = true;
-      activeAgent = new QSolver(maze, startCell, endCell, 0.1, 0.95, 1.0);
+      activeAgent = new QSolver(maze, startCell, endCell, 0.1, 0.99, 1.0);
       stepsPerFrame = 1;
       activeAgent.step();
       
@@ -154,11 +172,27 @@ void keyPressed(){
     }
     // keypress logic for solving maze with sarsa (s)
     if (key == 's'){
+      agentActive = true;
+      activeAgent = new SarsaSolver(maze, startCell, endCell, 0.1, 0.99, 0.99);
+      stepsPerFrame = 1;
+      activeAgent.step();
       
+      if ((key == 't') && activeAgent != null) { // test QTable by turning off training
+        activeAgent.isTraining = !activeAgent.isTraining;
+        activeAgent.reset();
+      }
     }
     // keypress logic for solving maze with expected-sarsa (e)
     if (key == 'e'){
+      agentActive = true;
+      activeAgent = new eSarsaSolver(maze, startCell, endCell, 0.1, 0.99, 0.99);
+      stepsPerFrame = 1;
+      activeAgent.step();
       
+      if ((key == 't') && activeAgent != null) { // test QTable by turning off training
+        activeAgent.isTraining = !activeAgent.isTraining;
+        activeAgent.reset();
+      }
     }
   }
 }
@@ -171,13 +205,15 @@ void drawAgent(Cell agent){ // draw where the agent currently is
   fill(0, 128, 0);
   noStroke();
   ellipse(agent.x * w + w / 2, agent.y * h + h / 2, w * 0.6, h * 0.6);
+  imageMode(CENTER);
+  image(spidey, agent.x * w + w / 2, agent.y * h + h / 2, w * 0.6, h * 0.6);
 }
 
 void drawPath(List<Cell> path) {
   if (path.size() == 0) return;
   noFill();
   stroke(0, 255, 0, 150);
-  strokeWeight(2);
+  strokeWeight(5);
 
   beginShape();
   for (int i = 0; i < path.size(); i++) {
@@ -187,4 +223,22 @@ void drawPath(List<Cell> path) {
   }
   endShape();
   
+}
+
+// log current episode, reward, and steps for each algorithm
+void exportMetrics(RLAgent agent, String filename) {
+  Table table = new Table();
+  table.addColumn("episode");
+  table.addColumn("reward");
+  table.addColumn("steps");
+
+  for (int i = 0; i < agent.episodeRewards.size(); i++) {
+    TableRow row = table.addRow();
+    row.setInt("episode", i + 1);
+    row.setDouble("reward", agent.episodeRewards.get(i));
+    row.setInt("steps", agent.episodeSteps.get(i));
+  }
+
+  saveTable(table, "data/" + filename);
+  println("Saved metrics to data/" + filename);
 }
